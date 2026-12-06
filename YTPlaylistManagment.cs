@@ -89,48 +89,8 @@ public class YTPlaylistManagment
         return true;
     }
 
-    public static async Task<string> ClearPlaylist(bool isTwitch = true)
-    {
-        if (Program.DevMode)
-        {
-            return "fallb";
-        }
-        var nextPageToken = "";
-        while (nextPageToken != null)
-        {
-            var playlistItemsListRequest = youTubeService.PlaylistItems.List("snippet");
-            playlistItemsListRequest.PlaylistId = TLIBSecrets.config().ytPlaylist;
-            playlistItemsListRequest.MaxResults = 100;
-            playlistItemsListRequest.PageToken = nextPageToken;
-            var playlistItemsListResponse = await playlistItemsListRequest.ExecuteAsync();
-            int itemRemoved = 0;
-            if (isTwitch) await TwitchClientAPI.client.SendMessageAsync(TLIBSecrets.config().StreamerName, "Clearing the queue. This will take a bit due to API limitations. Requests will be closed till finished");
-            TwitchClientAPI.songrequests = false;
-            Stopwatch timer = new();
-            timer.Start();
-            foreach (var playlistItem in playlistItemsListResponse.Items)
-            {
-                try {await youTubeService.PlaylistItems.Delete(playlistItem.Id).ExecuteAsync();}
-                catch (Exception x)
-                {
-                    Console.WriteLine(x);
-                    await Task.Delay(500);
-                    continue;
-                }
-                TwitchClientAPI.VidIdList.Remove(playlistItem);
-                itemRemoved++;
-                Console.WriteLine("REMOVING {0} ({1})", playlistItem.Snippet.Title, playlistItem.Snippet.ResourceId.VideoId);
-                await Task.Delay(500);
-            }
-            timer.Stop();
-            TwitchClientAPI.songrequests = true;
-            if (isTwitch) await TwitchClientAPI.client.SendMessageAsync(TLIBSecrets.config().StreamerName, $"Requests Reopened after {timer.ElapsedMilliseconds / 1000}s");
-            nextPageToken = playlistItemsListResponse.NextPageToken;
-            if (isTwitch) await TwitchClientAPI.client.SendMessageAsync(TLIBSecrets.config().StreamerName, $"Removed {itemRemoved} from the queue");
-            return $"Removed {itemRemoved} from the queue.\n Time Elapsed: {timer.ElapsedMilliseconds / 1000}s";
-        }
-        return "If this message is returned its a error. Contact @<1201127619299655741>";
-    }
+
+    
 
     public static async Task CountPlaylist()
     {

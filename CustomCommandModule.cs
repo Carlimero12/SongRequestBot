@@ -168,20 +168,33 @@ public class ExampleModule : ApplicationCommandModule<ApplicationCommandContext>
     }
 
     [RequireContext<ApplicationCommandContext>(RequiredContext.Guild)]
+    [SlashCommand("playlist", "Retrieve playlistLink.", Contexts = [InteractionContextType.Guild])]
+    public async Task playlist()
+    {
+        await Context.Interaction.SendResponseAsync(
+            InteractionCallback.DeferredMessage()
+        );
+        await Context.Interaction.ModifyResponseAsync(message => 
+            message.Content = $"Successfully reset Playlist. New Playlist at: https://www.youtube.com/playlist?list={TLIBSecrets.config().ytPlaylist}"
+        );
+    }
+
+    [RequireContext<ApplicationCommandContext>(RequiredContext.Guild)]
     [SlashCommand("resetplaylist", "Deletes and recreates the youtubePlaylist linked to yt api!",
         DefaultGuildPermissions = Permissions.Administrator,
         Contexts = [InteractionContextType.Guild])]
     public async Task resetplaylist()
     {
-        Console.WriteLine(TLIBSecrets.config().ytPlaylist);
         await Context.Interaction.SendResponseAsync(
             InteractionCallback.DeferredMessage()
         );
-        if (Context.Channel.Id != TLIBSecrets.config().CommandChannel && !Program.DevMode2 && Context.Guild?.Id == 1294646380714917959)
+        if (Context.Channel.Id != TLIBSecrets.config().CommandChannel && !Program.DevMode2 && !Program.authUsers.Contains(Context.User.Username.ToLower()))
         {
             await Context.Interaction.DeleteResponseAsync();
+            Console.WriteLine("Invalid Server for reset");
             return;
         }
+        Console.WriteLine(TLIBSecrets.config().ytPlaylist);
 
         await YTPlaylistManagment.youTubeService.Playlists.Delete(TLIBSecrets.config().ytPlaylist).ExecuteAsync();
         Playlist newPlaylist = new Playlist();
@@ -195,7 +208,7 @@ public class ExampleModule : ApplicationCommandModule<ApplicationCommandContext>
         ConfigFile confs = TLIBSecrets.config();
         confs.ytPlaylist = newPlaylist.Id;
         TLIBSecrets.WriteToConfig(conf:confs);
-
+        await Task.Delay(5000);
         await Context.Interaction.ModifyResponseAsync(message => 
             message.Content = $"Successfully reset Playlist. New Playlist at: https://www.youtube.com/playlist?list={newPlaylist.Id}"
         );

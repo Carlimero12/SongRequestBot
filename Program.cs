@@ -10,7 +10,7 @@ namespace SongRequestBot
 public class Program()
 {
     public static bool DevMode = false;
-    public static bool DevMode2 = true;
+    public static bool DevMode2 = false;
     public static bool SubVipMode = false;
     public static bool QueueEmpty = false;
     public static List<string> premiumUsers = ["carlimero12"];

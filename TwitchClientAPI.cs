@@ -178,7 +178,7 @@ public class TwitchClientAPI
                 Program.SubVipMode = !Program.SubVipMode;
                 await client.SendMessageAsync(channel, $"""@{e.ChatMessage.Username} Toggled SubOnly mode. State of var: {Program.SubVipMode}""");
                 break;
-            case "clearqueue":
+            case "resetplaylist":
                 if (!e.ChatMessage.IsBroadcaster && !e.ChatMessage.UserDetail.IsModerator && !Program.authUsers.Contains(e.ChatMessage.Username.ToLower()) || Program.QueueEmpty || VidIdList.Count() < 2)
                 {
                     await client.SendMessageAsync(channel, $"@{e.ChatMessage.Username} You dont have Permission to do this or the Queue is alr empty");
@@ -190,8 +190,22 @@ public class TwitchClientAPI
                     return;
                 } else if (command.ArgumentsAsList[0].ToString().ToLower() == "confirm")
                 {
-                    await YTPlaylistManagment.ClearPlaylist();
-                    Program.QueueEmpty = true;
+                    Console.WriteLine(TLIBSecrets.config().ytPlaylist);
+
+                    await YTPlaylistManagment.youTubeService.Playlists.Delete(TLIBSecrets.config().ytPlaylist).ExecuteAsync();
+                    Playlist newPlaylist = new Playlist();
+                    newPlaylist.Snippet = new PlaylistSnippet();
+                    newPlaylist.Snippet.Title = $"{TLIBSecrets.config().StreamerName}'s Playlist";
+                    newPlaylist.Snippet.Description = $"The Songrequest Playlist for {TLIBSecrets.config().StreamerName}";
+                    newPlaylist.Status = new PlaylistStatus();
+                    newPlaylist.Status.PrivacyStatus = TLIBSecrets.config().YTPlaylist_PrivacyStatus;
+                    newPlaylist = await YTPlaylistManagment.youTubeService.Playlists.Insert(newPlaylist, "snippet,status").ExecuteAsync();
+
+                    ConfigFile confs = TLIBSecrets.config();
+                    confs.ytPlaylist = newPlaylist.Id;
+                    TLIBSecrets.WriteToConfig(conf:confs);
+                    await Task.Delay(5000);
+                    await client.SendMessageAsync(channel, $"Successfully reset Playlist. New Playlist at: https://www.youtube.com/playlist?list={newPlaylist.Id}");
                 } else return;
                 break;
             case "songrequests":
@@ -204,6 +218,9 @@ public class TwitchClientAPI
                 if (songrequests) { songrequests = false; responseMSG = "are closed now!"; }
                 else  { songrequests = true; responseMSG = "are open now! Use !sr [youtubeLink] to add to the queue."; }
                 await client.SendMessageAsync(channel, "SongRequests " + responseMSG);
+                break;
+            case "playlist":
+                await client.SendMessageAsync(channel, $"Successfully reset Playlist. New Playlist at: https://www.youtube.com/playlist?list={TLIBSecrets.config().ytPlaylist}");
                 break;
             case "help":
                 if (command.ArgumentsAsList.Count is 0)
