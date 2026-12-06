@@ -175,7 +175,7 @@ public class ExampleModule : ApplicationCommandModule<ApplicationCommandContext>
             InteractionCallback.DeferredMessage()
         );
         await Context.Interaction.ModifyResponseAsync(message => 
-            message.Content = $"Successfully reset Playlist. New Playlist at: https://www.youtube.com/playlist?list={TLIBSecrets.config().ytPlaylist}"
+            message.Content = $"Playlist at: https://www.youtube.com/playlist?list={TLIBSecrets.config().ytPlaylist}"
         );
     }
 

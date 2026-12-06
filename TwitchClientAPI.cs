@@ -220,7 +220,7 @@ public class TwitchClientAPI
                 await client.SendMessageAsync(channel, "SongRequests " + responseMSG);
                 break;
             case "playlist":
-                await client.SendMessageAsync(channel, $"Successfully reset Playlist. New Playlist at: https://www.youtube.com/playlist?list={TLIBSecrets.config().ytPlaylist}");
+                await client.SendMessageAsync(channel, $"Playlist at: https://www.youtube.com/playlist?list={TLIBSecrets.config().ytPlaylist}");
                 break;
             case "help":
                 if (command.ArgumentsAsList.Count is 0)
