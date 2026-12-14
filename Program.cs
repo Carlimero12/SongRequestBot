@@ -1,12 +1,10 @@
-﻿using YoutubeExplode;
+﻿
+using System.Dynamic;
 
 namespace SongRequestBot
 {
 [System.Runtime.Versioning.UnsupportedOSPlatform("android")]
 [System.Runtime.Versioning.UnsupportedOSPlatform("browser")]
-    // choose a god and start praying this works :3 - Carlimero12
-    // Erebos, the god of darkness :D - NightTheFox
-    // Nephthys, the goddess of death, mourning, and night/darkness :3 -Carlimero12
 public class Program()
 {
     public static bool DevMode = false;
@@ -15,20 +13,10 @@ public class Program()
     public static bool QueueEmpty = false;
     public static List<string> premiumUsers = ["carlimero12"];
     public static int HowManyOfAKind = 100;
-    public static YoutubeClient youtubeEXCLI = new YoutubeClient();
-    public static List<string> RandomIds = [
-        "7jkFmkucGw0",
-        "LMeluRz2wv4",
-        "CgayKlnjmMg",
-        "52i14wYBef8",
-        "hHtv2XMZlKs",
-        "LACbVhgtx9I",
-    ];
-    public static List<string> authUsers = ["carlimero12", "n1ghtthef0x", "jorgenthehorg"];
+    public static List<string> authUsers = ["2_clover", "n1ghtthef0x", "jorgenthehorg"];
+    public static string YTProfileName = "user1234"; 
 
-        public static string YTProfileName = "user1234"; 
-
-        static async Task Main()
+    static async Task Main()
     {
         Console.WriteLine("Start");
 
@@ -40,18 +28,22 @@ public class Program()
         {
             ConfigGenerator.ConfigCLI();
             return;
-        }         
-
-        if (TLIBSecrets.config().token != "null" && File.Exists("config.json"))
-        {
-            TwitchClientAPI.StaticMethod();
         }
-
-        if (TLIBSecrets.config().discordToken != "null" && File.Exists("config.json"))
-        {
+        if (TLIBSecrets.config("main").discordToken != "null" && File.Exists("config.json"))
+        {    
+            try {TLIBSecrets.DiscordRegister.Add(TLIBSecrets.config("main").streamerID, TLIBSecrets.config("main").StreamerName);}
+            catch(Exception e) {Console.WriteLine(e);}
             DiscordClientApi.DiscordClientInitializer();
         }
-            
+
+        if (TLIBSecrets.config("main").token != "null" && File.Exists("config.json"))
+        {
+            TLIBSecrets.Streamers.Add(TLIBSecrets.config("main").StreamerName);
+            TwitchClientAPI.StaticMethod();
+        }
+        await SR_Reward.StartAsync();
+        await SR_Reward.RefreshWatchDog();
+
         await Task.Delay (Timeout.Infinite);
     }
 }

@@ -1,19 +1,14 @@
-using System;
 using Google.Apis.Auth.OAuth2;
 using Google.Apis.Services;
 using Google.Apis.Util.Store;
 using Google.Apis.YouTube.v3;
 using Google.Apis.YouTube.v3.Data;
-using System.Text.RegularExpressions;
-using System.Diagnostics;
-using System.Net.Security;
-using System.Runtime.CompilerServices;
 using Google.Apis.Auth.OAuth2.Flows;
 using Google.Apis.Auth.OAuth2.Responses;
-using TwitchLib.Api.Auth;
-using System.Text.Json.Serialization;
-using System.Text.Json;
+
 namespace SongRequestBot;
+
+
 
 public class YTPlaylistManagment
 {
@@ -69,7 +64,7 @@ public class YTPlaylistManagment
         return serviceTMP;
     }
 
-    public static async Task<bool> RemoveFromPlaylist(PlaylistItem item, bool bypass=false, string itemID = "fallb")
+    public static async Task<bool> RemoveFromPlaylist(string StreamerName, PlaylistItem item, bool bypass=false, string itemID = "fallb")
     {
         if (Program.DevMode)
         {
@@ -78,22 +73,23 @@ public class YTPlaylistManagment
         string removeVidID = itemID;
         if (itemID == "fallb")
         {
-            removeVidID = TwitchClientAPI.VidIdList.ElementAt(1).Id.ToString();
+            removeVidID = TwitchClientAPI.VidIdList[StreamerName].ElementAt(1).Id.ToString();
         }
         Console.WriteLine("\nTrying to Remove the thingy");
         var newPlaylistItem = new PlaylistItem();
         newPlaylistItem.Snippet = new PlaylistItemSnippet();
-        newPlaylistItem.Snippet.PlaylistId = TLIBSecrets.config().ytPlaylist;
+        newPlaylistItem.Snippet.PlaylistId = TLIBSecrets.config(StreamerName).ytPlaylist;
         await youTubeService.PlaylistItems.Delete(removeVidID).ExecuteAsync();
-        TwitchClientAPI.VidIdList.Remove(item);
+        TwitchClientAPI.VidIdList[StreamerName].Remove(item);
         return true;
     }
 
 
     
 
-    public static async Task CountPlaylist()
+    public static async Task CountPlaylist(string StreamerName)
     {
+
         if (Program.DevMode)
         {
             return;
@@ -101,8 +97,9 @@ public class YTPlaylistManagment
         var nextPageToken = "";
         while (nextPageToken != null)
         {
+            TwitchClientAPI.VidIdList[StreamerName].Clear();
             var playlistItemsListRequest = youTubeService.PlaylistItems.List("snippet");
-            playlistItemsListRequest.PlaylistId = TLIBSecrets.config().ytPlaylist;
+            playlistItemsListRequest.PlaylistId = TLIBSecrets.config(StreamerName).ytPlaylist;
             playlistItemsListRequest.MaxResults = 100;
             playlistItemsListRequest.PageToken = nextPageToken;
             // Retrieve the list of videos uploaded to the authenticated user's channel.
@@ -124,7 +121,7 @@ public class YTPlaylistManagment
                     }
                 } else
                 {*/
-                    TwitchClientAPI.VidIdList.Add(playlistItem);
+                    TwitchClientAPI.VidIdList[StreamerName].Add(playlistItem);
                 //}
                 Console.WriteLine("{0} ({1})", playlistItem.Snippet.Title, playlistItem.Snippet.ResourceId.VideoId);
             }
@@ -132,7 +129,7 @@ public class YTPlaylistManagment
         }
     }
 
-    public static async Task<string> AddToPlaylist(string VidID="GNRMeaz6QRI")
+    public static async Task<string> AddToPlaylist(string VidID, string StreamerName)
     {
         if (Program.DevMode)
         {
@@ -144,7 +141,7 @@ public class YTPlaylistManagment
         }
         PlaylistItem newPlaylistItem = new PlaylistItem();
         newPlaylistItem.Snippet = new PlaylistItemSnippet();
-        newPlaylistItem.Snippet.PlaylistId = TLIBSecrets.config().ytPlaylist;
+        newPlaylistItem.Snippet.PlaylistId = TLIBSecrets.config(StreamerName).ytPlaylist;
         newPlaylistItem.Snippet.ResourceId = new ResourceId();
         newPlaylistItem.Snippet.ResourceId.Kind = "youtube#video";
         newPlaylistItem.Snippet.ResourceId.VideoId = VidID;
@@ -155,7 +152,7 @@ public class YTPlaylistManagment
         // }
         newPlaylistItem = await youTubeService.PlaylistItems.Insert(newPlaylistItem, "snippet").ExecuteAsync();
         string id = newPlaylistItem.Id;
-        TwitchClientAPI.VidIdList.Add(newPlaylistItem);
+        TwitchClientAPI.VidIdList[StreamerName].Add(newPlaylistItem);
         return newPlaylistItem.Snippet.Title;
     }
 }
