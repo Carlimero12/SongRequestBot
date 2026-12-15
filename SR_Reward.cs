@@ -41,6 +41,10 @@ public class SR_Reward
         {
             if (TLIBSecrets.config(streamer).accessToken == "fb" || TLIBSecrets.config(streamer).StreamerNumericID == "fb" || TLIBSecrets.config(streamer).refreshToken =="fb")
             {continue;}
+            if ((api.Auth.ValidateAccessTokenAsync(TLIBSecrets.config(streamer).accessToken) == null))
+            {
+                [updarehere]
+            }
             eventSub.Add(streamer, new EventSubWebsocketClient());
             eventSub[streamer].WebsocketConnected += async (_, e) =>
             {
