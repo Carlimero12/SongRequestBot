@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Net.Http.Json;
 using System.Net.Security;
 using System.Text.Json;
@@ -59,6 +60,11 @@ public class SR_Reward
 
             await eventSub[streamer].ConnectAsync();
         }
+    }
+
+    static async Task OnConnect(object? sender, WebsocketConnectedArgs e)
+    {
+        
     }
 
     static async Task cancelReward(ChannelPointsCustomRewardRedemptionArgs e, string StreamerName)
@@ -180,23 +186,41 @@ public class SR_Reward
                 {
                     continue;
                 }
-                Console.WriteLine("TryAuth");
                 ConfigFile @new = TLIBSecrets.config(StreamerName);
                 try
                 {
-                    RefreshResponse response = await api.Auth.RefreshAuthTokenAsync(
-                            refreshToken: TLIBSecrets.config(StreamerName).refreshToken, 
-                            clientSecret: TLIBSecrets.config(StreamerName).CLIENTSECRET,
-                            clientId: TLIBSecrets.config(StreamerName).StreamerNumericID
-                    );
-                    @new.refreshToken = response.RefreshToken;
-                    @new.accessToken = response.AccessToken; 
-                    Console.WriteLine("\n-----------\n" + StreamerName + "\nREF: " + @new.refreshToken + "\nAUTH: " + @new.accessToken + "\n-----------\n");
-                    Console.WriteLine("\n----NO1----\n" + StreamerName + "\nREF: " + response.RefreshToken + "\nAUTH: " + response.AccessToken + "\n----NO1----\n");
+                    if (!(await api.Auth.ValidateAccessTokenAsync(TLIBSecrets.config(StreamerName).accessToken) == null))
+                    {
+                        continue;
+                    }                    
+                    Console.WriteLine("TryAuth");
+                    Dictionary<string, string> pollData3 = new Dictionary<string, string>
+                    {
+                        {"client_id", TLIBSecrets.config("main").TWITCHAPICLIENTKEY},
+                        {"client_secret", TLIBSecrets.config("main").CLIENTSECRET},
+                        {"grant_type", "refresh_token"},
+                        {"refresh_token", TLIBSecrets.config(StreamerName).refreshToken}
+                    };
+                    HttpContent content3 = new FormUrlEncodedContent(pollData3);
+                    HttpResponseMessage? response3 = await clientH.PostAsync("https://id.twitch.tv/oauth2/token", content3);
+                    if (!response3.IsSuccessStatusCode)
+                    {
+                        Console.WriteLine(response3.StatusCode+ "\n " + (await response3.Content.ReadAsStringAsync()));
+                        throw new BadRequestException("Incorrect return2");
+                    }
+                    DeviceSecondReturn? resp3 = await response3.Content.ReadFromJsonAsync<DeviceSecondReturn>();
+                    if (resp3 == null)
+                    {
+                        throw new BadRequestException("Incorrect return");
+                    }
+                    @new.refreshToken = resp3.refresh_token;
+                    @new.accessToken = resp3.access_token; 
+                    Console.WriteLine("\n-----------\n" + StreamerName + "\nREF: " + resp3.refresh_token + "\nAUTH: " + resp3.access_token + "\n----NO1----\n");
                     TLIBSecrets.WriteToConfig(@new, StreamerName);
                 }
                 catch (BadRequestException rEx)
                 { 
+                    Console.WriteLine(rEx.Message);
                     Dictionary<string, string> product = new Dictionary<string, string>
                     {
                         {"client_id", TLIBSecrets.config(StreamerName).TWITCHAPICLIENTKEY},
@@ -204,7 +228,7 @@ public class SR_Reward
                     };
                     HttpContent content = new FormUrlEncodedContent(product);
                     HttpResponseMessage response = await clientH.PostAsync("https://id.twitch.tv/oauth2/device", content);
-                    if (!response.IsSuccessStatusCode) return;
+                    if (!response.IsSuccessStatusCode) {Console.WriteLine("AuthFail"); return;};
                     Console.WriteLine(await response.Content.ReadAsStringAsync());
                     DeviceReturnReq? mainret = await response.Content.ReadFromJsonAsync<DeviceReturnReq>();
 
@@ -231,7 +255,7 @@ public class SR_Reward
                     }
                     if (response2 != null && response2.IsSuccessStatusCode)
                     {
-                        DeviceSecondReturn resp = await response2.Content.ReadFromJsonAsync<DeviceSecondReturn>();
+                        DeviceSecondReturn? resp = await response2.Content.ReadFromJsonAsync<DeviceSecondReturn>();
                         if (resp == null)
                         {
                             throw new Exception("Incorrect return");
@@ -241,7 +265,7 @@ public class SR_Reward
                         Console.WriteLine("\n-----------\n" + StreamerName + "\nREF: " + @new.refreshToken + "\nAUTH: " + @new.accessToken + "\n-----------\n");
                         TLIBSecrets.WriteToConfig(@new, StreamerName);
                     }
-                    else
+                    if (DateTime.UtcNow >= DateTime.UtcNow.AddSeconds(mainret.expires_in) || response2 == null || !response2.IsSuccessStatusCode)
                     {
                         @new.refreshToken = "fb";
                         @new.accessToken = "fb"; 
