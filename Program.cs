@@ -42,7 +42,6 @@ public class Program()
             TwitchClientAPI.StaticMethod();
         }
         await SR_Reward.StartAsync();
-        await SR_Reward.RefreshWatchDog();
 
         await Task.Delay (Timeout.Infinite);
     }

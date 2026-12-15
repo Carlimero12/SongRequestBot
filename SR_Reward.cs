@@ -8,6 +8,7 @@ using TwitchLib.Api;
 using TwitchLib.Api.Auth;
 using TwitchLib.Api.Core.Enums;
 using TwitchLib.Api.Core.Exceptions;
+using TwitchLib.Api.Helix.Models.EventSub;
 using TwitchLib.Api.Helix.Models.Polls;
 using TwitchLib.EventSub.Core.EventArgs.Channel;
 using TwitchLib.EventSub.Websockets;
@@ -42,16 +43,16 @@ public class SR_Reward
         {
             if (TLIBSecrets.config(streamer).accessToken == "fb" || TLIBSecrets.config(streamer).StreamerNumericID == "fb" || TLIBSecrets.config(streamer).refreshToken =="fb")
             {continue;}
-            if ((api.Auth.ValidateAccessTokenAsync(TLIBSecrets.config(streamer).accessToken) == null))
+            if (await api.Auth.ValidateAccessTokenAsync(TLIBSecrets.config(streamer).accessToken) == null)
             {
-                [updarehere]
+                await ResetToken(streamer);
             }
             eventSub.Add(streamer, new EventSubWebsocketClient());
             eventSub[streamer].WebsocketConnected += async (_, e) =>
             {
                 if (e.IsRequestedReconnect) return;
                 Console.WriteLine($"Connected to {streamer}");
-                await api.Helix.EventSub.CreateEventSubSubscriptionAsync(
+                CreateEventSubSubscriptionResponse re = await api.Helix.EventSub.CreateEventSubSubscriptionAsync(
                     type: "channel.channel_points_custom_reward_redemption.add",
                     version: "1",
                     condition: new Dictionary<string, string> { ["broadcaster_user_id"] = TLIBSecrets.config(streamer).StreamerNumericID },
@@ -61,14 +62,9 @@ public class SR_Reward
                 );   
                 eventSub[streamer].ChannelPointsCustomRewardRedemptionAdd += EventSub_OnRewardRedeemed;
             };
-
             await eventSub[streamer].ConnectAsync();
         }
-    }
-
-    static async Task OnConnect(object? sender, WebsocketConnectedArgs e)
-    {
-        
+        await RefreshWatchDog();
     }
 
     static async Task cancelReward(ChannelPointsCustomRewardRedemptionArgs e, string StreamerName)
@@ -177,6 +173,103 @@ public class SR_Reward
         
     }
     static HttpClient clientH = new HttpClient();
+
+    public static async Task ResetToken(string StreamerName)
+    {
+        if (TLIBSecrets.config(StreamerName).accessToken == "fb" || TLIBSecrets.config(StreamerName).CLIENTSECRET == "fb" || TLIBSecrets.config(StreamerName).refreshToken == "fb")
+        {
+            Console.WriteLine("[SR_REWARD] Disabled tokens reset was attempted");
+            return;
+        }
+        ConfigFile @new = TLIBSecrets.config(StreamerName);
+        try
+        {
+            if (!(await api.Auth.ValidateAccessTokenAsync(TLIBSecrets.config(StreamerName).accessToken) == null))
+            {
+                Console.WriteLine("[SR_REWARD] NonExpired token was not reset");
+                return;
+            }                    
+            Console.WriteLine("TryAuth");
+            Dictionary<string, string> pollData3 = new Dictionary<string, string>
+            {
+                {"client_id", TLIBSecrets.config("main").TWITCHAPICLIENTKEY},
+                {"client_secret", TLIBSecrets.config("main").CLIENTSECRET},
+                {"grant_type", "refresh_token"},
+                {"refresh_token", TLIBSecrets.config(StreamerName).refreshToken}
+            };
+            HttpContent content3 = new FormUrlEncodedContent(pollData3);
+            HttpResponseMessage? response3 = await clientH.PostAsync("https://id.twitch.tv/oauth2/token", content3);
+            if (!response3.IsSuccessStatusCode)
+            {
+                Console.WriteLine(response3.StatusCode+ "\n " + (await response3.Content.ReadAsStringAsync()));
+                throw new BadRequestException("Incorrect return2");
+            }
+            DeviceSecondReturn? resp3 = await response3.Content.ReadFromJsonAsync<DeviceSecondReturn>();
+            if (resp3 == null)
+            {
+                throw new BadRequestException("Incorrect return");
+            }
+            @new.refreshToken = resp3.refresh_token;
+            @new.accessToken = resp3.access_token; 
+            Console.WriteLine("\n-----------\n" + StreamerName + "'s Token was reset successfully on main at " + DateTime.Now.ToString() + "\n-----------\n");
+            TLIBSecrets.WriteToConfig(@new, StreamerName);
+        }
+        catch (BadRequestException rEx)
+        { 
+            Console.WriteLine(rEx.Message);
+            Dictionary<string, string> product = new Dictionary<string, string>
+            {
+                {"client_id", TLIBSecrets.config(StreamerName).TWITCHAPICLIENTKEY},
+                {"scopes", "channel:manage:redemptions moderator:read:followers channel:bot"}
+            };
+            HttpContent content = new FormUrlEncodedContent(product);
+            HttpResponseMessage response = await clientH.PostAsync("https://id.twitch.tv/oauth2/device", content);
+            if (!response.IsSuccessStatusCode) {Console.WriteLine("AuthFail"); return;};
+            Console.WriteLine(await response.Content.ReadAsStringAsync());
+            DeviceReturnReq? mainret = await response.Content.ReadFromJsonAsync<DeviceReturnReq>();
+
+            if (mainret == null) return;
+
+            await DiscordClientApi.SendDM(TLIBSecrets.config(StreamerName).streamerID, $"{mainret.verification_uri}");
+            Dictionary<string, string> pollData = new Dictionary<string, string>
+            {
+                {"client_id", TLIBSecrets.config(StreamerName).TWITCHAPICLIENTKEY},
+                {"scopes", "channel:manage:redemptions moderator:read:followers channel:bot"},
+                {"device_code", mainret.device_code},
+                {"grant_type", "urn:ietf:params:oauth:grant-type:device_code"}  
+            };
+            HttpContent content2 = new FormUrlEncodedContent(pollData);
+            HttpResponseMessage? response2 = null;
+            while (DateTime.UtcNow < DateTime.UtcNow.AddSeconds(mainret.expires_in))
+            {
+                response2 = await clientH.PostAsync("https://id.twitch.tv/oauth2/token", content2);
+                if (response2.IsSuccessStatusCode)
+                {
+                    break;
+                }
+                await Task.Delay(1200);
+            }
+            if (response2 != null && response2.IsSuccessStatusCode)
+            {
+                DeviceSecondReturn? resp = await response2.Content.ReadFromJsonAsync<DeviceSecondReturn>();
+                if (resp == null)
+                {
+                    throw new Exception("Incorrect return");
+                }
+                @new.refreshToken = resp.refresh_token;
+                @new.accessToken = resp.access_token; 
+                Console.WriteLine("\n-----------\n" + StreamerName + "'s Token was reset successfully || WARNING FALLBACK USED" + DateTime.Now.ToString() + "\n-----------\n");
+                TLIBSecrets.WriteToConfig(@new, StreamerName);
+            }
+            if (DateTime.UtcNow >= DateTime.UtcNow.AddSeconds(mainret.expires_in) || response2 == null || !response2.IsSuccessStatusCode)
+            {
+                @new.refreshToken = "fb";
+                @new.accessToken = "fb"; 
+                Console.WriteLine("\n-----------\n" + StreamerName + "\nREF: " + @new.refreshToken + "\nAUTH: " + @new.accessToken + "\n-----------\n");
+                await DiscordClientApi.SendDM(TLIBSecrets.config(StreamerName).streamerID, $"Error. Set fallback, Commands authorized");                    
+            }
+        }   
+    }
     public static async Task RefreshWatchDog()
     {
         await Task.Delay(1000);
@@ -186,97 +279,7 @@ public class SR_Reward
         {
             foreach(string StreamerName in TLIBSecrets.Streamers)
             {
-                if (TLIBSecrets.config(StreamerName).accessToken == "fb" || TLIBSecrets.config(StreamerName).CLIENTSECRET == "fb" || TLIBSecrets.config(StreamerName).refreshToken == "fb")
-                {
-                    continue;
-                }
-                ConfigFile @new = TLIBSecrets.config(StreamerName);
-                try
-                {
-                    if (!(await api.Auth.ValidateAccessTokenAsync(TLIBSecrets.config(StreamerName).accessToken) == null))
-                    {
-                        continue;
-                    }                    
-                    Console.WriteLine("TryAuth");
-                    Dictionary<string, string> pollData3 = new Dictionary<string, string>
-                    {
-                        {"client_id", TLIBSecrets.config("main").TWITCHAPICLIENTKEY},
-                        {"client_secret", TLIBSecrets.config("main").CLIENTSECRET},
-                        {"grant_type", "refresh_token"},
-                        {"refresh_token", TLIBSecrets.config(StreamerName).refreshToken}
-                    };
-                    HttpContent content3 = new FormUrlEncodedContent(pollData3);
-                    HttpResponseMessage? response3 = await clientH.PostAsync("https://id.twitch.tv/oauth2/token", content3);
-                    if (!response3.IsSuccessStatusCode)
-                    {
-                        Console.WriteLine(response3.StatusCode+ "\n " + (await response3.Content.ReadAsStringAsync()));
-                        throw new BadRequestException("Incorrect return2");
-                    }
-                    DeviceSecondReturn? resp3 = await response3.Content.ReadFromJsonAsync<DeviceSecondReturn>();
-                    if (resp3 == null)
-                    {
-                        throw new BadRequestException("Incorrect return");
-                    }
-                    @new.refreshToken = resp3.refresh_token;
-                    @new.accessToken = resp3.access_token; 
-                    Console.WriteLine("\n-----------\n" + StreamerName + "\nREF: " + resp3.refresh_token + "\nAUTH: " + resp3.access_token + "\n----NO1----\n");
-                    TLIBSecrets.WriteToConfig(@new, StreamerName);
-                }
-                catch (BadRequestException rEx)
-                { 
-                    Console.WriteLine(rEx.Message);
-                    Dictionary<string, string> product = new Dictionary<string, string>
-                    {
-                        {"client_id", TLIBSecrets.config(StreamerName).TWITCHAPICLIENTKEY},
-                        {"scopes", "channel:manage:redemptions moderator:read:followers channel:bot"}
-                    };
-                    HttpContent content = new FormUrlEncodedContent(product);
-                    HttpResponseMessage response = await clientH.PostAsync("https://id.twitch.tv/oauth2/device", content);
-                    if (!response.IsSuccessStatusCode) {Console.WriteLine("AuthFail"); return;};
-                    Console.WriteLine(await response.Content.ReadAsStringAsync());
-                    DeviceReturnReq? mainret = await response.Content.ReadFromJsonAsync<DeviceReturnReq>();
-
-                    if (mainret == null) return;
-
-                    await DiscordClientApi.SendDM(TLIBSecrets.config(StreamerName).streamerID, $"{mainret.verification_uri}");
-                    Dictionary<string, string> pollData = new Dictionary<string, string>
-                    {
-                        {"client_id", TLIBSecrets.config(StreamerName).TWITCHAPICLIENTKEY},
-                        {"scopes", "channel:manage:redemptions moderator:read:followers channel:bot"},
-                        {"device_code", mainret.device_code},
-                        {"grant_type", "urn:ietf:params:oauth:grant-type:device_code"}  
-                    };
-                    HttpContent content2 = new FormUrlEncodedContent(pollData);
-                    HttpResponseMessage? response2 = null;
-                    while (DateTime.UtcNow < DateTime.UtcNow.AddSeconds(mainret.expires_in))
-                    {
-                        response2 = await clientH.PostAsync("https://id.twitch.tv/oauth2/token", content2);
-                        if (response2.IsSuccessStatusCode)
-                        {
-                            break;
-                        }
-                        await Task.Delay(1200);
-                    }
-                    if (response2 != null && response2.IsSuccessStatusCode)
-                    {
-                        DeviceSecondReturn? resp = await response2.Content.ReadFromJsonAsync<DeviceSecondReturn>();
-                        if (resp == null)
-                        {
-                            throw new Exception("Incorrect return");
-                        }
-                        @new.refreshToken = resp.refresh_token;
-                        @new.accessToken = resp.access_token; 
-                        Console.WriteLine("\n-----------\n" + StreamerName + "\nREF: " + @new.refreshToken + "\nAUTH: " + @new.accessToken + "\n-----------\n");
-                        TLIBSecrets.WriteToConfig(@new, StreamerName);
-                    }
-                    if (DateTime.UtcNow >= DateTime.UtcNow.AddSeconds(mainret.expires_in) || response2 == null || !response2.IsSuccessStatusCode)
-                    {
-                        @new.refreshToken = "fb";
-                        @new.accessToken = "fb"; 
-                        Console.WriteLine("\n-----------\n" + StreamerName + "\nREF: " + @new.refreshToken + "\nAUTH: " + @new.accessToken + "\n-----------\n");
-                        await DiscordClientApi.SendDM(TLIBSecrets.config(StreamerName).streamerID, $"Error. Set fallback, Commands authorized");                    
-                    }
-                }   
+                await ResetToken(StreamerName);
             }
             await Task.Delay(refreshTime);
         }
