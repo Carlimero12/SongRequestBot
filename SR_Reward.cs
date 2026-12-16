@@ -204,11 +204,12 @@ public class SR_Reward
             IsUserInputRequired = true,
             ShouldRedemptionsSkipRequestQueue = false
         };
-        await api.Helix.ChannelPoints.CreateCustomRewardsAsync(
+        var att = await api.Helix.ChannelPoints.CreateCustomRewardsAsync(
             broadcasterId:TLIBSecrets.config(streamer).StreamerNumericID,
             request: request,
             accessToken: TLIBSecrets.config(streamer).accessToken
         );
+        Console.WriteLine($"SUCCESS! Created Reward ID: {att.Data[0].Id}");
     }
 
 
