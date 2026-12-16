@@ -285,32 +285,4 @@ public class ExampleModule : ApplicationCommandModule<ApplicationCommandContext>
             message.Content = $"Successfully reset Playlist. New Playlist at: https://www.youtube.com/playlist?list={newPlaylist.Id}"
         );
     }
-
-    [RequireContext<ApplicationCommandContext>(RequiredContext.Guild)]
-    [SlashCommand("auth", "Retrieve playlistLink.", Contexts = [InteractionContextType.Guild])]
-    public async Task auth()
-    {
-        if (Context == null || Context.Guild == null)
-        {
-            return;
-        }
-        await Context.Interaction.SendResponseAsync(
-            InteractionCallback.DeferredMessage()
-        );
-        if (!TLIBSecrets.DiscordRegister.ContainsKey(Context.Guild.OwnerId)) {
-        await Context.Interaction.ModifyResponseAsync(message=>  message.Content = "Not recognized server. Consider updating Configuration if you are Self hosting,\nOr contact your Provider.");
-            return;
-        }
-        if (Context.Channel.Id != TLIBSecrets.config(TLIBSecrets.DiscordRegister[Context.Guild.OwnerId]).CommandChannel)
-        {
-            await Context.Interaction.DeleteResponseAsync();
-            MessageProperties msg1 = new() {Content = $"Server: {Context.Guild.Name}\nPlease only use Songrequestbot in the defined Channel (<#{Context.Channel.Id}>)"};
-            await Context.User.GetDMChannelAsync().Result.SendMessageAsync(msg1);
-            return;
-        }
-
-        await Context.Interaction.ModifyResponseAsync(message =>
-            message.Content = $"Playlist at: https://www.youtube.com/playlist?list={TLIBSecrets.config(TLIBSecrets.DiscordRegister[Context.Guild.OwnerId]).ytPlaylist}"
-        );
-    }
 }

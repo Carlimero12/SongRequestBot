@@ -26,6 +26,13 @@ public class DiscordClientApi()
             if (interaction is not ApplicationCommandInteraction applicationCommandInteraction)
                 return;
 
+            if ( interaction.Guild != null && TLIBSecrets.DiscordRegister.ContainsKey(interaction.Guild.OwnerId) && !Program.DiscordActive[TLIBSecrets.DiscordRegister[interaction.Guild.OwnerId]])
+            {
+                await interaction.SendResponseAsync(InteractionCallback.DeferredMessage());
+                await interaction.DeleteResponseAsync();
+                await interaction.User.GetDMChannelAsync().Result.SendMessageAsync("Discord is not active. Run !srdc on twitch to enable.");
+                return;
+            }
             // Execute the command
             var result = await applicationCommandService.ExecuteAsync(new ApplicationCommandContext(applicationCommandInteraction, client));
             if (result is not IFailResult failResult)

@@ -1,11 +1,17 @@
+using System.ComponentModel;
 using System.Globalization;
+using System.IO.Compression;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using NetCord;
+using NetCord.Gateway;
 using TwitchLib.Api;
 using TwitchLib.Api.Core.Enums;
 using TwitchLib.Api.Core.Exceptions;
+using TwitchLib.Api.Helix;
+using TwitchLib.Api.Helix.Models.ChannelPoints;
+using TwitchLib.Api.Helix.Models.ChannelPoints.CreateCustomReward;
 using TwitchLib.Api.Helix.Models.Channels.GetChannelFollowers;
 using TwitchLib.Api.Helix.Models.EventSub;
 using TwitchLib.EventSub.Core.EventArgs.Channel;
@@ -60,7 +66,7 @@ public class SR_Reward
                 if (e.IsRequestedReconnect) {return;};
                 try
                 {
-                    CreateEventSubSubscriptionResponse re = await api.Helix.EventSub.CreateEventSubSubscriptionAsync(
+                    await api.Helix.EventSub.CreateEventSubSubscriptionAsync(
                     type: "channel.channel_points_custom_reward_redemption.add",
                     version: "1",
                     condition: new Dictionary<string, string> { ["broadcaster_user_id"] = TLIBSecrets.config(streamer).StreamerNumericID },
@@ -68,8 +74,92 @@ public class SR_Reward
                     method: EventSubTransportMethod.Websocket,
                     websocketSessionId: eventSub[streamer].SessionId,
                     accessToken: TLIBSecrets.config(streamer).accessToken
-                );  
-                eventSub[streamer].ChannelPointsCustomRewardRedemptionAdd += EventSub_OnRewardRedeemed;
+                    );
+                    eventSub[streamer].ChannelPointsCustomRewardRedemptionAdd += EventSub_OnRewardRedeemed;
+                    if (!File.Exists("srdc"))
+                    {
+                        Console.WriteLine("Subscribing to the online evetns");
+                        // Check for on and offline to determine whether to open or close sr's on dc
+                        await api.Helix.EventSub.CreateEventSubSubscriptionAsync(
+                            type: "stream.online",
+                            version: "1",
+                            condition: new Dictionary<string, string> { ["broadcaster_user_id"] = TLIBSecrets.config(streamer).StreamerNumericID},
+                            method: EventSubTransportMethod.Websocket,
+                            websocketSessionId: eventSub[streamer].SessionId,
+                            accessToken: TLIBSecrets.config(streamer).accessToken
+                        );
+                        await api.Helix.EventSub.CreateEventSubSubscriptionAsync(
+                            type: "stream.offline",
+                            version: "1",
+                            condition: new Dictionary<string, string> { ["broadcaster_user_id"] = TLIBSecrets.config(streamer).StreamerNumericID},
+                            method: EventSubTransportMethod.Websocket,
+                            websocketSessionId: eventSub[streamer].SessionId,
+                            accessToken: TLIBSecrets.config(streamer).accessToken
+                        );
+                        
+                        eventSub[streamer].StreamOnline += async (_, e) =>
+                        {
+                            await TwitchClientAPI.client.SendMessageAsync(e.Payload.Event.BroadcasterUserName.ToLower(), $"Hello {streamer}, discord SR's (if connected) have been disabled for the time of you streaming. To enable, run !srDc");
+                            await DiscordClientApi.client.UpdatePresenceAsync(new PresenceProperties(UserStatusType.DoNotDisturb));
+                            Program.DiscordActive[streamer] = false;
+                        };
+                        eventSub[streamer].StreamOffline += async (_, e) =>
+                        {
+                            await TwitchClientAPI.client.SendMessageAsync(e.Payload.Event.BroadcasterUserName.ToLower(), $"Hello {streamer}, discord SR's (if connected) have been enabled again. To disable, run !srDc");
+                            await DiscordClientApi.client.UpdatePresenceAsync(new PresenceProperties(UserStatusType.Online));
+                            Program.DiscordActive[streamer] = true;
+                        };
+                        var streamsResult = await api.Helix.Streams.GetStreamsAsync(
+                            userLogins: [streamer],
+                            accessToken: TLIBSecrets.config(streamer).accessToken
+                        );
+                        int streams = streamsResult.Streams.Count();
+                        if (streams > 0)
+                        {
+                            await TwitchClientAPI.client.SendMessageAsync(streamer, $"Hello {streamer}, discord SR's (if connected) have been disabled for the time of you streaming. To enable, run !srDc");
+                            await DiscordClientApi.client.UpdatePresenceAsync(new PresenceProperties(UserStatusType.DoNotDisturb));
+                            Program.DiscordActive[streamer] = false;
+                        }
+                        var rewT2 = await api.Helix.ChannelPoints.GetCustomRewardAsync(
+                            broadcasterId:TLIBSecrets.config(streamer).StreamerNumericID,
+                            accessToken: TLIBSecrets.config(streamer).accessToken
+                        );
+                        bool ContainsRew = false;
+                        foreach (CustomReward reward in rewT2.Data)
+                        {
+                            if (reward.Title.ToLower() == "songrequest")
+                            {
+                                ContainsRew = true;
+                                break;
+                            }
+                        }
+                        if (!ContainsRew)
+                        {
+                            var request = new CreateCustomRewardsRequest
+                            {
+                                Title = "SongRequest",
+                                Cost = 24,
+                                Prompt = "YOUTUBE LINK a song and it will be added to the playlist",
+                                MaxPerUserPerStream = 30,
+                                IsMaxPerStreamEnabled = true,
+                                IsGlobalCooldownEnabled = false,
+                                IsEnabled = true,
+                                IsUserInputRequired = true,
+                                ShouldRedemptionsSkipRequestQueue = false
+                            };
+                            await api.Helix.ChannelPoints.CreateCustomRewardsAsync(
+                                broadcasterId:TLIBSecrets.config(streamer).StreamerNumericID,
+                                request: request,
+                                accessToken: TLIBSecrets.config(streamer).accessToken
+                            );
+                        }
+                    }
+                    var res = await api.Helix.EventSub.GetEventSubSubscriptionsAsync(
+                        new GetEventSubSubscriptionsRequest(),
+                        clientId: TLIBSecrets.config("main").TWITCHAPICLIENTKEY,
+                        accessToken: TLIBSecrets.config("main").accessToken
+                    );
+                    Console.Write($"{res.Subscriptions.ToList().ToString()}");
                 }
                 catch (Exception exs)
                 {
@@ -84,8 +174,53 @@ public class SR_Reward
         await RefreshWatchDog();
     }
 
+    public static async Task redoReward(string streamer)
+    {
+        var rewT2 = await api.Helix.ChannelPoints.GetCustomRewardAsync(
+            broadcasterId:TLIBSecrets.config(streamer).StreamerNumericID,
+            accessToken: TLIBSecrets.config(streamer).accessToken
+        );
+        foreach (CustomReward reward in rewT2.Data)
+        {
+            if (reward.Title.ToLower() == "songrequest")
+            {
+                await api.Helix.ChannelPoints.DeleteCustomRewardAsync(
+                    broadcasterId:TLIBSecrets.config(streamer).StreamerNumericID,
+                    rewardId: reward.Id,
+                    accessToken: TLIBSecrets.config(streamer).accessToken
+                );
+                break;
+            }
+        }
+        var request = new CreateCustomRewardsRequest
+        {
+            Title = "SongRequest",
+            Cost = 24,
+            Prompt = "YOUTUBE LINK a song and it will be added to the playlist",
+            MaxPerUserPerStream = 30,
+            IsMaxPerStreamEnabled = true,
+            IsGlobalCooldownEnabled = false,
+            IsEnabled = true,
+            IsUserInputRequired = true,
+            ShouldRedemptionsSkipRequestQueue = false
+        };
+        await api.Helix.ChannelPoints.CreateCustomRewardsAsync(
+            broadcasterId:TLIBSecrets.config(streamer).StreamerNumericID,
+            request: request,
+            accessToken: TLIBSecrets.config(streamer).accessToken
+        );
+    }
+
+
     static async Task cancelReward(ChannelPointsCustomRewardRedemptionArgs e, string StreamerName)
     {
+        var response =await api.Auth.ValidateAccessTokenAsync(accessToken: TLIBSecrets.config(StreamerName).accessToken);
+
+        if (response==null || string.IsNullOrWhiteSpace(response.ClientId))
+        {
+            await ResetToken(StreamerName);
+            await Task.Delay(1000);
+        }
         var ev = e.Payload.Event;
         var res =await api.Helix.ChannelPoints.UpdateRedemptionStatusAsync(
             broadcasterId: ev.BroadcasterUserId,
@@ -106,8 +241,15 @@ public class SR_Reward
 
     static async Task acceptReward(ChannelPointsCustomRewardRedemptionArgs e, string StreamerName)
     {
+        var response = await api.Auth.ValidateAccessTokenAsync(accessToken: TLIBSecrets.config(StreamerName).accessToken);
+
+        if (response==null || string.IsNullOrWhiteSpace(response.ClientId))
+        {
+            await ResetToken(StreamerName);
+            await Task.Delay(1000);
+        }
         var ev = e.Payload.Event;
-        var res =await api.Helix.ChannelPoints.UpdateRedemptionStatusAsync(
+        var res = await api.Helix.ChannelPoints.UpdateRedemptionStatusAsync(
             broadcasterId: ev.BroadcasterUserId,
             rewardId: ev.Reward.Id,
             redemptionIds: [ev.Id],
@@ -118,7 +260,7 @@ public class SR_Reward
             accessToken: TLIBSecrets.config(StreamerName).accessToken
         );
         var resS = res.Data.FirstOrDefault();
-        if (resS!=null)
+        if (resS != null)
         {
             Console.WriteLine($"{resS.Reward.Title} - {resS.Status}");
         }
@@ -266,6 +408,7 @@ public class SR_Reward
             @new.refreshToken = resp3.refresh_token;
             @new.accessToken = resp3.access_token; 
             Console.WriteLine("\n-----------\n" + StreamerName + "'s Token was reset successfully on main at " + DateTime.Now.ToString() + "\n-----------\n");
+            
             TLIBSecrets.WriteToConfig(@new, StreamerName);
         }
         catch (BadRequestException rEx)

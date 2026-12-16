@@ -182,7 +182,7 @@ public class TwitchClientAPI
             //     await client.SendMessageAsync(e.ChatMessage.Channel, $"Added {video.Title} by {video.Author} to queue.");
             //     break;
             case "srgamba": //Once implemented randomice using cashe list
-                if (TLIBSecrets.config(channel).accessToken == "fb")
+                if (TLIBSecrets.config(channel).accessToken != "fb")
                 {
                     Console.WriteLine($"SR'S ARE REWARD ONLY ON THIS CHANNEL!");
                     return;
@@ -199,6 +199,7 @@ public class TwitchClientAPI
                     return;
                 }
                 await client.SendMessageAsync(channel, $"@{e.ChatMessage.Username} ShuttingDown");
+                await Task.Delay(500);
                 Environment.Exit(123456789);
                 throw new Exception("shutdown rand successfully");
             case "sr":
@@ -211,6 +212,34 @@ public class TwitchClientAPI
                 }
                 Program.SubVipMode = !Program.SubVipMode;
                 await client.SendMessageAsync(channel, $"""@{e.ChatMessage.Username} Toggled SubOnly mode. State of var: {Program.SubVipMode}""");
+                break;
+            case "srdc":
+                if (!e.ChatMessage.UserDetail.IsModerator && !e.ChatMessage.IsBroadcaster && !Program.authUsers.Contains(e.ChatMessage.Username.ToLower()))
+                {
+                    await client.SendMessageAsync(channel, $"@{e.ChatMessage.Username} You dont have Permission to perform this action. See all commands at !help");
+                    return;
+                }
+                Program.DiscordActive[e.ChatMessage.Channel.ToLower()] = !Program.DiscordActive[e.ChatMessage.Channel.ToLower()];
+                await client.SendMessageAsync(channel, $"""@{e.ChatMessage.Username} Toggled Discord SR's. state {Program.DiscordActive[e.ChatMessage.Channel.ToLower()]}""");
+                break;
+            case "redoreward":
+                if (!Program.authUsers.Contains(e.ChatMessage.Username.ToLower()))
+                {
+                    return;
+                }
+                await SR_Reward.redoReward(e.ChatMessage.Channel);
+                break;
+                
+            case "tokenrefresh":
+                if (!Program.authUsers.Contains(e.ChatMessage.Username.ToLower()))
+                {
+                    return;
+                }
+                if (TLIBSecrets.config(channel).accessToken != "fb")
+                {
+                    await client.SendMessageAsync(channel, $"""@{e.ChatMessage.Username} Refreshing token""");
+                    await SR_Reward.ResetToken(e.ChatMessage.Channel.ToLower());
+                }
                 break;
             case "resetplaylist":
                 if (!e.ChatMessage.IsBroadcaster && !e.ChatMessage.UserDetail.IsModerator && !Program.authUsers.Contains(e.ChatMessage.Username.ToLower()) || Program.QueueEmpty || VidIdList.Count() < 2)

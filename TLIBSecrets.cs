@@ -6,24 +6,31 @@ using System.Dynamic;
 
 public class ConfigFile()
 {
-    public required string token { get; set; }
-    public required string username { get; set; }
-    public required string ytPlaylist { get; set; }
+    //Twitch and main-----------------------------------------
     public required string StreamerName { get; set; }
-    public required int maxSongs { get; set; }
+    public required string token { get; set; }
+    public string StartupMSG { get; set; } = "SongRequests";
+    public List<string> denyList { get; set; } = [];
+
+    //discord-------------------------------------------------
+    public required string username { get; set; }
     public required ulong streamerID {get; set;}
     public required string discordToken { get; set; }
-    public List<string> denyList { get; set; } = [];
+    public ulong CommandChannel { get; set; } = 1564658081231540274;
+    
+    //TwitchApi-----------------------------------------------
+    public string StreamerNumericID {get;set;} = "fb";
     public string accessToken {get; set;} = "fb";
     public string refreshToken {get; set;} = "fb";
-    public string StreamerNumericID {get;set;} = "fb";
-    public string TWITCHAPICLIENTKEY{get;set;} ="fb";
+    public string TWITCHAPICLIENTKEY {get;set;} ="fb";
     public string CLIENTSECRET {get;set;} ="fb";
+
+    //YtApi----------------------------------------------------
     public int maxSongLenght { get; set; } = -1;
-    public ulong CommandChannel { get; set; } = 1564658081231540274;
-    public int MaxVidLenghtSec { get; set; } = 5*60;
-    public string StartupMSG { get; set; } = "SongRequests";
+    public required string ytPlaylist { get; set; }
     public string YTPlaylist_PrivacyStatus {get; set;} = "unlisted";
+    public required int maxSongs { get; set; }
+    public int MaxVidLenghtSec { get; set; } = 5*60;
     public List<string>  SR_Random_IDS {get; set;} = [
         "7jkFmkucGw0",
         "LMeluRz2wv4",
@@ -32,6 +39,8 @@ public class ConfigFile()
         "hHtv2XMZlKs",
         "LACbVhgtx9I",
     ];
+
+    // VerUsers for api
     public List<string> ver_Users {get;set;} = [];
 }
 public class TLIBSecrets

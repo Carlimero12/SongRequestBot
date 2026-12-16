@@ -1,5 +1,6 @@
 ﻿
 using System.Dynamic;
+using System.Security.AccessControl;
 
 namespace SongRequestBot
 {
@@ -11,6 +12,9 @@ public class Program()
     public static bool DevMode2 = false;
     public static bool SubVipMode = false;
     public static bool QueueEmpty = false;
+    public static Dictionary<string, bool> DiscordActive = new() {
+        {"", true}
+    };
     public static List<string> premiumUsers = ["carlimero12"];
     public static int HowManyOfAKind = 100;
     public static List<string> authUsers = ["2_clover", "n1ghtthef0x", "jorgenthehorg"];
@@ -41,6 +45,10 @@ public class Program()
         {
             TLIBSecrets.Streamers.Add(TLIBSecrets.config("main").StreamerName);
             TwitchClientAPI.StaticMethod();
+            foreach (string streamer in TLIBSecrets.Streamers)
+            {
+                DiscordActive.Add(streamer, true);
+            }
         }
         await SR_Reward.StartAsync();
 
