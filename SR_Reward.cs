@@ -1,18 +1,16 @@
-using System.Linq.Expressions;
+using System.Globalization;
 using System.Net.Http.Json;
-using System.Net.Security;
-using System.Text.Json;
 using System.Text.RegularExpressions;
-using Google.Apis.Http;
+using Microsoft.Extensions.Logging;
+using NetCord;
 using TwitchLib.Api;
-using TwitchLib.Api.Auth;
 using TwitchLib.Api.Core.Enums;
 using TwitchLib.Api.Core.Exceptions;
+using TwitchLib.Api.Helix.Models.Channels.GetChannelFollowers;
 using TwitchLib.Api.Helix.Models.EventSub;
-using TwitchLib.Api.Helix.Models.Polls;
 using TwitchLib.EventSub.Core.EventArgs.Channel;
 using TwitchLib.EventSub.Websockets;
-using TwitchLib.EventSub.Websockets.Core.EventArgs;
+
 namespace SongRequestBot;
 
 public class DeviceReturnReq
@@ -34,6 +32,7 @@ public class DeviceSecondReturn
 }
 public class SR_Reward
 {
+    static List<string> InReset=[];
     public static Dictionary<string, EventSubWebsocketClient> eventSub = new();
 
     static TwitchAPI api = new TwitchAPI { Settings = { ClientId = TLIBSecrets.config("main").TWITCHAPICLIENTKEY, Secret = TLIBSecrets.config("main").CLIENTSECRET } };
@@ -42,26 +41,44 @@ public class SR_Reward
         foreach (string streamer in TLIBSecrets.Streamers)
         {
             if (TLIBSecrets.config(streamer).accessToken == "fb" || TLIBSecrets.config(streamer).StreamerNumericID == "fb" || TLIBSecrets.config(streamer).refreshToken =="fb")
-            {continue;}
-            if (await api.Auth.ValidateAccessTokenAsync(TLIBSecrets.config(streamer).accessToken) == null)
+            {Console.WriteLine("skippedDisabled"); continue;}
+
+            var response =await api.Auth.ValidateAccessTokenAsync(accessToken: TLIBSecrets.config(streamer).accessToken);
+            if (response==null || string.IsNullOrWhiteSpace(response.ClientId))
             {
                 await ResetToken(streamer);
+                await Task.Delay(1000);
             }
-            eventSub.Add(streamer, new EventSubWebsocketClient());
+            else
+            {
+                Console.WriteLine($"[SR_REWARD] The token of {streamer} is valid.\n TOK: {TLIBSecrets.config(streamer).accessToken}\n");
+            }
+            eventSub.Add(streamer, new EventSubWebsocketClient(new LoggerFactory()));
+            await Task.Delay(300);
             eventSub[streamer].WebsocketConnected += async (_, e) =>
             {
-                if (e.IsRequestedReconnect) return;
-                Console.WriteLine($"Connected to {streamer}");
-                CreateEventSubSubscriptionResponse re = await api.Helix.EventSub.CreateEventSubSubscriptionAsync(
+                if (e.IsRequestedReconnect) {return;};
+                try
+                {
+                    CreateEventSubSubscriptionResponse re = await api.Helix.EventSub.CreateEventSubSubscriptionAsync(
                     type: "channel.channel_points_custom_reward_redemption.add",
                     version: "1",
                     condition: new Dictionary<string, string> { ["broadcaster_user_id"] = TLIBSecrets.config(streamer).StreamerNumericID },
+                    clientId: TLIBSecrets.config("main").TWITCHAPICLIENTKEY,
                     method: EventSubTransportMethod.Websocket,
                     websocketSessionId: eventSub[streamer].SessionId,
                     accessToken: TLIBSecrets.config(streamer).accessToken
-                );   
+                );  
                 eventSub[streamer].ChannelPointsCustomRewardRedemptionAdd += EventSub_OnRewardRedeemed;
+                }
+                catch (Exception exs)
+                {
+                    Console.WriteLine($"[SR_REWARD] Crashed for {streamer}. \n{exs.Message}\n{exs.Data}");
+                    return;
+                }
+                Console.WriteLine($"[SR_REWARD] Connected reward to {streamer} at {eventSub[streamer].SessionId}");
             };
+            
             await eventSub[streamer].ConnectAsync();
         }
         await RefreshWatchDog();
@@ -70,7 +87,7 @@ public class SR_Reward
     static async Task cancelReward(ChannelPointsCustomRewardRedemptionArgs e, string StreamerName)
     {
         var ev = e.Payload.Event;
-        await api.Helix.ChannelPoints.UpdateRedemptionStatusAsync(
+        var res =await api.Helix.ChannelPoints.UpdateRedemptionStatusAsync(
             broadcasterId: ev.BroadcasterUserId,
             rewardId: ev.Reward.Id,
             redemptionIds: [ev.Id],
@@ -80,12 +97,17 @@ public class SR_Reward
             },
             accessToken: TLIBSecrets.config(StreamerName).accessToken
         );
+        var resS = res.Data.FirstOrDefault();
+        if (resS!=null)
+        {
+            Console.WriteLine($"{resS.Reward.Title} - {resS.Status}");
+        }
     }
 
     static async Task acceptReward(ChannelPointsCustomRewardRedemptionArgs e, string StreamerName)
     {
         var ev = e.Payload.Event;
-        await api.Helix.ChannelPoints.UpdateRedemptionStatusAsync(
+        var res =await api.Helix.ChannelPoints.UpdateRedemptionStatusAsync(
             broadcasterId: ev.BroadcasterUserId,
             rewardId: ev.Reward.Id,
             redemptionIds: [ev.Id],
@@ -95,6 +117,11 @@ public class SR_Reward
             },
             accessToken: TLIBSecrets.config(StreamerName).accessToken
         );
+        var resS = res.Data.FirstOrDefault();
+        if (resS!=null)
+        {
+            Console.WriteLine($"{resS.Reward.Title} - {resS.Status}");
+        }
     }
 
     static async Task EventSub_OnRewardRedeemed(object? sender, ChannelPointsCustomRewardRedemptionArgs e)
@@ -117,6 +144,37 @@ public class SR_Reward
         else
         {
             Console.WriteLine("Not enough creds.");
+        }
+
+        var channelFollowersReq = await api.Helix.Channels.GetChannelFollowersAsync(
+            broadcasterId:TLIBSecrets.config(StreamerName).StreamerNumericID,
+            userId:ev.UserId,
+            accessToken: TLIBSecrets.config(StreamerName).accessToken
+        );
+        ChannelFollower? us = channelFollowersReq.Data.FirstOrDefault();
+        bool isTime = DateTime.TryParse(us.FollowedAt,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind, out DateTime result);
+
+        if ((us == null || !isTime) && !TLIBSecrets.config(StreamerName).ver_Users.Contains(ev.UserId))
+        {
+            await TwitchClientAPI.client.SendMessageAsync(StreamerName, $"@{username} Your account could not be found in Followage DB. try later");
+            await cancelReward(e, StreamerID);
+            return;
+        }
+        else
+        {
+            
+            if (DateTime.Now < result.AddDays(2) && !TLIBSecrets.config(StreamerName).ver_Users.Contains(ev.UserId))
+            {
+                await TwitchClientAPI.client.SendMessageAsync(StreamerName, $"@{username} Your account has to be following for 2 or more days.");
+                await cancelReward(e, StreamerID);
+                return;
+            }
+            else
+            {
+                ConfigFile configFile = TLIBSecrets.config(StreamerName);
+                configFile.ver_Users.Add(ev.UserId);
+                TLIBSecrets.WriteToConfig(configFile, StreamerName);
+            }
         }
         string Link = userText;
 
@@ -176,19 +234,15 @@ public class SR_Reward
 
     public static async Task ResetToken(string StreamerName)
     {
-        if (TLIBSecrets.config(StreamerName).accessToken == "fb" || TLIBSecrets.config(StreamerName).CLIENTSECRET == "fb" || TLIBSecrets.config(StreamerName).refreshToken == "fb")
+        if (InReset.Contains(StreamerName))
         {
-            Console.WriteLine("[SR_REWARD] Disabled tokens reset was attempted");
+            Console.WriteLine("reset skipped because of auth");
             return;
         }
+        InReset.Add(StreamerName);
         ConfigFile @new = TLIBSecrets.config(StreamerName);
         try
         {
-            if (!(await api.Auth.ValidateAccessTokenAsync(TLIBSecrets.config(StreamerName).accessToken) == null))
-            {
-                Console.WriteLine("[SR_REWARD] NonExpired token was not reset");
-                return;
-            }                    
             Console.WriteLine("TryAuth");
             Dictionary<string, string> pollData3 = new Dictionary<string, string>
             {
@@ -202,12 +256,12 @@ public class SR_Reward
             if (!response3.IsSuccessStatusCode)
             {
                 Console.WriteLine(response3.StatusCode+ "\n " + (await response3.Content.ReadAsStringAsync()));
-                throw new BadRequestException("Incorrect return2");
+                throw new BadRequestException("Incorrect return2", httpResponse:null);
             }
             DeviceSecondReturn? resp3 = await response3.Content.ReadFromJsonAsync<DeviceSecondReturn>();
             if (resp3 == null)
             {
-                throw new BadRequestException("Incorrect return");
+                throw new BadRequestException("Incorrect return", httpResponse:null);
             }
             @new.refreshToken = resp3.refresh_token;
             @new.accessToken = resp3.access_token; 
@@ -215,7 +269,8 @@ public class SR_Reward
             TLIBSecrets.WriteToConfig(@new, StreamerName);
         }
         catch (BadRequestException rEx)
-        { 
+        {
+            
             Console.WriteLine(rEx.Message);
             Dictionary<string, string> product = new Dictionary<string, string>
             {
@@ -258,7 +313,7 @@ public class SR_Reward
                 }
                 @new.refreshToken = resp.refresh_token;
                 @new.accessToken = resp.access_token; 
-                Console.WriteLine("\n-----------\n" + StreamerName + "'s Token was reset successfully || WARNING FALLBACK USED" + DateTime.Now.ToString() + "\n-----------\n");
+                Console.WriteLine("\n-----------\n" + StreamerName + "'s Token was reset successfully || WARNING FALLBACK USED(manRES)" + DateTime.Now.ToString() + "\n-----------\n");
                 TLIBSecrets.WriteToConfig(@new, StreamerName);
             }
             if (DateTime.UtcNow >= DateTime.UtcNow.AddSeconds(mainret.expires_in) || response2 == null || !response2.IsSuccessStatusCode)
@@ -268,18 +323,38 @@ public class SR_Reward
                 Console.WriteLine("\n-----------\n" + StreamerName + "\nREF: " + @new.refreshToken + "\nAUTH: " + @new.accessToken + "\n-----------\n");
                 await DiscordClientApi.SendDM(TLIBSecrets.config(StreamerName).streamerID, $"Error. Set fallback, Commands authorized");                    
             }
-        }   
+        }
+        finally
+        {
+            InReset.Remove(StreamerName);
+        }
     }
     public static async Task RefreshWatchDog()
     {
-        await Task.Delay(1000);
+        await Task.Delay(3000);
         Console.WriteLine("Refresh Watchdog started, up\n");
         int refreshTime = 30*60*1000;
         while (true)
         {
             foreach(string StreamerName in TLIBSecrets.Streamers)
             {
-                await ResetToken(StreamerName);
+                if (TLIBSecrets.config(StreamerName).accessToken == "fb" || TLIBSecrets.config(StreamerName).CLIENTSECRET == "fb" || TLIBSecrets.config(StreamerName).refreshToken == "fb")
+                {
+                    Console.WriteLine("[SR_REWARD] Disabled tokens reset was attempted");
+                    continue;
+                }
+                var response =await api.Auth.ValidateAccessTokenAsync(accessToken: TLIBSecrets.config(StreamerName).accessToken);
+
+                if (response==null || string.IsNullOrWhiteSpace(response.ClientId))
+                {
+                    await ResetToken(StreamerName);
+                    await Task.Delay(1000);
+                }
+                else
+                {
+                    Console.WriteLine("[SR_REWARD_ResetToken()] NonExpired token was not reset");
+                    continue;
+                }
             }
             await Task.Delay(refreshTime);
         }

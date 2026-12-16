@@ -70,10 +70,8 @@ public class TwitchClientAPI
         Console.WriteLine($"Connected to {e.Channel}");
 
         Console.WriteLine($"\nStarted as {e.BotUsername}. Youtube API linked. send Messages containing youtube links for any video and it will be added to the queue. Dont spam.");
-        if (Program.DevMode)
+        if (!Program.DevMode)
         {
-        }
-        else {
             await client.SendMessageAsync(e.Channel, TLIBSecrets.config(e.Channel).StartupMSG);
         }
         await YTPlaylistManagment.CountPlaylist(e.Channel);
@@ -196,7 +194,7 @@ public class TwitchClientAPI
                 await client.SendMessageAsync(e.ChatMessage.Channel, $"Added {name} to queue!");
                 break;
             case "shutdown":
-                if (Program.authUsers.Contains(e.ChatMessage.Username.ToLower()))
+                if (!Program.authUsers.Contains(e.ChatMessage.Username.ToLower()))
                 {
                     return;
                 }

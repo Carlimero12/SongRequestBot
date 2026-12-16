@@ -19,7 +19,8 @@ public class Program()
     static async Task Main()
     {
         Console.WriteLine("Start");
-
+        DevMode = File.Exists("debug");
+        DevMode2 = File.Exists("debug2");
         if (!File.Exists("client_secrets.json"))
         {
             throw new Exception("Google API secrets missing. Refer to setup guide");    
